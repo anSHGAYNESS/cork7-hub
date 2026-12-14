@@ -108,7 +108,15 @@ function Home() {
             Visual skins, try-on and controls for every screen and gamemode. No purchases, no
             inventory writes, no verified score changes, no replay tools.
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-6 flex justify-center">
+            <a
+              href="/play"
+              className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:brightness-110"
+            >
+              Play Cork7 in the hub
+            </a>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {["Local only", "All screens", "No score writes", "No replay/rewind"].map((t) => (
               <span
                 key={t}
