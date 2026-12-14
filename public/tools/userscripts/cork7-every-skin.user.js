@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         Cork7 - Every Skin (all screens, local visual)
 // @namespace    cork7/local-features
-// @version      1.5.1
+// @version      1.5.2
 // @description  Every item owned in the Locker and worn in every screen/gamemode. Visual only: no purchase, no server write, no score change.
 // @match        https://cork7.com/*
 // @match        https://www.cork7.com/*
@@ -196,6 +196,95 @@
     return Object.keys(bestBySlot).length;
   }
 
+  function slotKeyOf(item) {
+    if (slotMapper) {
+      try { const m = slotMapper(item); if (m && m.key) return m.key; } catch (_) {}
+    }
+    const raw = String(item.slot || item.category || item.type || '').toLowerCase();
+    const found = OUTFIT_KEYS.find(k => raw.includes(k.replace(/item$/, '').toLowerCase()));
+    return found || null;
+  }
+
+  // When the game hides the Locker behind a free-account wall, give the local
+  // preview its own locker built from the same item catalog. Every tile equips
+  // through the real engine, so the 3D rider renders the item normally.
+  function mountLocalLocker() {
+    const lock = document.querySelector('.bc-account-lock');
+    if (!lock || !enabled || !catalog.length || document.getElementById('cork7-local-locker')) return;
+    lock.style.display = 'none';
+
+    if (!document.getElementById('cork7-local-locker-style')) {
+      const st = document.createElement('style');
+      st.id = 'cork7-local-locker-style';
+      st.textContent = `
+        #cork7-local-locker{display:flex;flex-direction:column;min-height:0;max-height:100%;gap:8px}
+        #cork7-local-locker .c7l-title{font:700 11px "DM Sans",Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#f7f6ef;opacity:.8}
+        #cork7-local-locker .c7l-slots{display:flex;flex-wrap:wrap;gap:6px}
+        #cork7-local-locker .c7l-slot{border:1px solid rgba(247,246,239,.22);border-radius:6px;background:rgba(16,43,53,.7);color:#f3f5ef;padding:4px 8px;font:700 9px "DM Sans",Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+        #cork7-local-locker .c7l-slot[aria-pressed="true"]{background:#f7f6ef;color:#102b35}
+        #cork7-local-locker .c7l-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;overflow:auto;max-height:46vh;padding-right:4px}
+        #cork7-local-locker .c7l-item{border:1px solid rgba(247,246,239,.18);border-radius:7px;background:rgba(8,28,36,.8);color:#f3f5ef;padding:7px 6px;text-align:left;cursor:pointer;font:10px/1.3 "DM Sans",Arial,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        #cork7-local-locker .c7l-item:hover{border-color:#f7f6ef;background:rgba(247,246,239,.1)}
+        #cork7-local-locker .c7l-item[aria-pressed="true"]{border-color:#f7f6ef;background:#f7f6ef;color:#102b35;font-weight:700}
+      `;
+      document.head.appendChild(st);
+    }
+
+    const holder = document.createElement('div');
+    holder.id = 'cork7-local-locker';
+    const title = document.createElement('div');
+    title.className = 'c7l-title';
+    title.textContent = `Every skin · ${catalog.length} items · local preview`;
+    const slots = document.createElement('div');
+    slots.className = 'c7l-slots';
+    const list = document.createElement('div');
+    list.className = 'c7l-list';
+    holder.append(title, slots, list);
+    lock.parentElement?.insertBefore(holder, lock);
+
+    const bySlot = {};
+    for (const item of catalog) {
+      const key = slotKeyOf(item);
+      if (!key) continue;
+      (bySlot[key] ||= []).push(item);
+    }
+    // If the live mapper did not classify anything, still expose the whole
+    // catalog under one tab rather than an empty locker.
+    if (!Object.keys(bySlot).length && catalog.length) bySlot['All'] = catalog.slice();
+    let active = Object.keys(bySlot)[0] || '';
+    const renderSlots = () => {
+      slots.replaceChildren();
+      for (const key of Object.keys(bySlot)) {
+        const b = document.createElement('button');
+        b.className = 'c7l-slot';
+        b.textContent = key.replace(/Item$/, '');
+        b.setAttribute('aria-pressed', String(key === active));
+        b.onclick = () => { active = key; renderSlots(); renderList(); };
+        slots.appendChild(b);
+      }
+    };
+    const renderList = () => {
+      list.replaceChildren();
+      for (const item of bySlot[active] || []) {
+        const b = document.createElement('button');
+        b.className = 'c7l-item';
+        b.textContent = item.name || item.label || item.value;
+        b.title = item.value;
+        b.setAttribute('aria-pressed', String(desiredOutfit?.[active] === item.value));
+        b.onclick = () => {
+          const slot = active === 'All' ? (slotKeyOf(item) || 'jacketItem') : active;
+          desiredOutfit = { ...(desiredOutfit || {}), [slot]: item.value };
+          const e = findEngine();
+          if (e) { if (e.accountId == null) e.accountId = LOCAL_ACCOUNT; try { e.setOutfit(desiredOutfit); } catch (_) {} }
+          renderList();
+        };
+        list.appendChild(b);
+      }
+    };
+    renderSlots();
+    renderList();
+  }
+
   // Mutating the module-level item objects is enough: React reads them during
   // render, and the Locker's own gate sees score:0 on every slot.
   function apply(on) {
@@ -342,12 +431,13 @@
     if (observer) return;
     observer = new MutationObserver(() => {
       mountBadge();
-      if (enabled) unlockTiles();
+      if (enabled) { unlockTiles(); mountLocalLocker(); }
     });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true,
       attributeFilter: ['class', 'disabled'] });
     mountBadge();
     unlockTiles();
+    mountLocalLocker();
   }
 
   /* ----------------------------------------------- engine / riding outfits */
@@ -528,6 +618,7 @@
     apply(true);
     repaint();
     unlockTiles();
+    mountLocalLocker();
     const engine = findEngine();
     if (engine && desiredOutfit) {
       try { engine.setOutfit(desiredOutfit); } catch (_) {}

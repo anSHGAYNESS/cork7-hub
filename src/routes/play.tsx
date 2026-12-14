@@ -38,7 +38,15 @@ function Play() {
     return () => clearTimeout(timer);
   }, []);
 
-  const src = ready ? proxyHref({ u: TARGET, b: 0, l: "en-US", r: "", e: "edge" }) : "";
+  const src = ready
+    ? proxyHref({
+        u: TARGET,
+        b: 0,
+        l: "en-US",
+        r: `https://cork7.com/?v=${nonce}`,
+        e: "edge",
+      })
+    : "";
 
   return (
     <div className="cork7-player flex h-screen flex-col">
