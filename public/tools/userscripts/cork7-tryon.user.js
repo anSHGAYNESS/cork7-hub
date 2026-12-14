@@ -44,9 +44,15 @@
   async function getCatalog(){
     if(catalog) return catalog;
     if(!catalogUrl){
-      catalogUrl=performance.getEntriesByType('resource').map(e=>e.name)
-        .find(n=>/rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/.test(n))
-        || '/_next/static/chunks/rider-appearance-BeGHhXMC.js';
+      const found=performance.getEntriesByType('resource').map(e=>e.name)
+        .find(n=>/rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/.test(n))||'';
+      const name=/(?:^|\/)chunks\/(rider-appearance-[A-Za-z0-9_-]+\.js)/.exec(found)?.[1]
+        || /rider-appearance-[A-Za-z0-9_-]+\.js/.exec(found)?.[0];
+      if(!name) return [];
+      const abs='https://cork7.com/_next/static/chunks/'+name;
+      catalogUrl=(location.hostname!=='cork7.com'&&typeof cvEnc==='function')
+        ? location.origin+'/s/'+cvEnc({u:abs,s:1,b:0,l:'',r:'',e:'edge'})
+        : abs;
     }
     const m=await import(catalogUrl);
     catalog=[];

@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         Cork7 - Every Skin (all screens, local visual)
 // @namespace    cork7/local-features
-// @version      1.5.2
+// @version      1.5.4
 // @description  Every item owned in the Locker and worn in every screen/gamemode. Visual only: no purchase, no server write, no score change.
 // @match        https://cork7.com/*
 // @match        https://www.cork7.com/*
@@ -76,26 +76,29 @@
 
   // The bundle is always loaded at document_idle; chunk names rotate on every
   // deploy, so read current names from it instead of guessing hashes.
-  async function chunkUrls(pattern, fallbackNames) {
-    const out = [];
-    const push = u => { if (u && !out.includes(u)) out.push(u); };
-
-    for (const n of performance.getEntriesByType('resource').map(e => e.name)) {
-      if (pattern.test(n)) push(n);
+  const GAME_ORIGIN = 'https://cork7.com';
+  function chunkUrl(name) {
+    const abs = GAME_ORIGIN + '/_next/static/chunks/' + name;
+    // Inside the hub the page is proxied: import through an opaque token on
+    // our own origin, never through /_next/... on the hub (those 404).
+    if (location.hostname !== 'cork7.com' && typeof cvEnc === 'function') {
+      return location.origin + '/s/' + cvEnc({ u: abs, s: 1, b: 0, l: '', r: '', e: 'edge' });
     }
+    return abs;
+  }
 
+  async function chunkUrls(pattern) {
+    const names = new Set();
+    for (const n of performance.getEntriesByType('resource').map(e => e.name)) {
+      const m = /(?:^|\/)chunks\/((?:rider-appearance|items|season|item-assets|board-grabs|shop)-[A-Za-z0-9_-]+\.js)/.exec(n);
+      if (m && pattern.test(m[1])) names.add(m[1]);
+    }
     const src = await gameClientSource();
     if (src) {
       const re = /_next\/static\/chunks\/((?:rider-appearance|items|season|item-assets|board-grabs|shop)-[A-Za-z0-9_-]+\.js)/g;
-      for (const m of src.matchAll(re)) {
-        if (pattern.test(m[1])) push(new URL('/' + m[0], location.origin).href);
-      }
+      for (const m of src.matchAll(re)) if (pattern.test(m[1])) names.add(m[1]);
     }
-
-    for (const name of fallbackNames) {
-      push(new URL('/_next/static/chunks/' + name, location.origin).href);
-    }
-    return out;
+    return [...names].map(chunkUrl);
   }
 
   async function loadCatalog() {
@@ -110,17 +113,8 @@
       /board-grabs-[A-Za-z0-9_-]+\.js(?:$|\?)/,
       /shop-[A-Za-z0-9_-]+\.js(?:$|\?)/,
     ];
-    const fallbacks = [
-      'rider-appearance-DNU9b35Q.js', 'rider-appearance-B4twNbwO.js',
-      'items-Ch5Hhb3T.js', 'items-C00BL2Sc.js',
-      'season-PJ5-3ez6.js', 'item-assets-C9x393su.js',
-      'board-grabs-DESZ9ta0.js', 'shop-B_aoub3j.js'
-    ];
     const urls = [];
-    for (const p of patterns) urls.push(...await chunkUrls(p, []));
-    for (const name of fallbacks) {
-      urls.push(new URL('/_next/static/chunks/' + name, location.origin).href);
-    }
+    for (const p of patterns) urls.push(...await chunkUrls(p));
 
     const found = new Map();
     for (const url of urls) {
@@ -431,13 +425,12 @@
     if (observer) return;
     observer = new MutationObserver(() => {
       mountBadge();
-      if (enabled) { unlockTiles(); mountLocalLocker(); }
+      if (enabled) unlockTiles();
     });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true,
       attributeFilter: ['class', 'disabled'] });
     mountBadge();
     unlockTiles();
-    mountLocalLocker();
   }
 
   /* ----------------------------------------------- engine / riding outfits */
@@ -618,7 +611,6 @@
     apply(true);
     repaint();
     unlockTiles();
-    mountLocalLocker();
     const engine = findEngine();
     if (engine && desiredOutfit) {
       try { engine.setOutfit(desiredOutfit); } catch (_) {}

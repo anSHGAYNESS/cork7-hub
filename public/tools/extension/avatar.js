@@ -1,4 +1,14 @@
-﻿/*
+﻿// ==UserScript==
+// @name         Cork7 - Every Skin (all screens, local visual)
+// @namespace    cork7/local-features
+// @version      1.5.4
+// @description  Every item owned in the Locker and worn in every screen/gamemode. Visual only: no purchase, no server write, no score change.
+// @match        https://cork7.com/*
+// @match        https://www.cork7.com/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+/*
  * HOW IT WORKS
  * ------------
  * The game's ownership gate (rider-appearance, export $) is:
@@ -38,6 +48,7 @@
   let outfitHook = null;
   let desiredOutfit = null;
   let slotMapper = null;
+  let shopCleared = 0;
   let bestBySlot = {};
   let originalOutfit = null;
   const LOCAL_ACCOUNT = '__local_visual__';
@@ -65,39 +76,45 @@
 
   // The bundle is always loaded at document_idle; chunk names rotate on every
   // deploy, so read current names from it instead of guessing hashes.
-  async function chunkUrls(pattern, fallbackNames) {
-    const out = [];
-    const push = u => { if (u && !out.includes(u)) out.push(u); };
-
-    for (const n of performance.getEntriesByType('resource').map(e => e.name)) {
-      if (pattern.test(n)) push(n);
+  const GAME_ORIGIN = 'https://cork7.com';
+  function chunkUrl(name) {
+    const abs = GAME_ORIGIN + '/_next/static/chunks/' + name;
+    // Inside the hub the page is proxied: import through an opaque token on
+    // our own origin, never through /_next/... on the hub (those 404).
+    if (location.hostname !== 'cork7.com' && typeof cvEnc === 'function') {
+      return location.origin + '/s/' + cvEnc({ u: abs, s: 1, b: 0, l: '', r: '', e: 'edge' });
     }
+    return abs;
+  }
 
+  async function chunkUrls(pattern) {
+    const names = new Set();
+    for (const n of performance.getEntriesByType('resource').map(e => e.name)) {
+      const m = /(?:^|\/)chunks\/((?:rider-appearance|items|season|item-assets|board-grabs|shop)-[A-Za-z0-9_-]+\.js)/.exec(n);
+      if (m && pattern.test(m[1])) names.add(m[1]);
+    }
     const src = await gameClientSource();
     if (src) {
-      const re = /_next\/static\/chunks\/((?:rider-appearance|items)-[A-Za-z0-9_-]+\.js)/g;
-      for (const m of src.matchAll(re)) {
-        if (pattern.test(m[1])) push(new URL('/' + m[0], location.origin).href);
-      }
+      const re = /_next\/static\/chunks\/((?:rider-appearance|items|season|item-assets|board-grabs|shop)-[A-Za-z0-9_-]+\.js)/g;
+      for (const m of src.matchAll(re)) if (pattern.test(m[1])) names.add(m[1]);
     }
-
-    for (const name of fallbackNames) {
-      push(new URL('/_next/static/chunks/' + name, location.origin).href);
-    }
-    return out;
+    return [...names].map(chunkUrl);
   }
 
   async function loadCatalog() {
-    const urls = [
-      ...await chunkUrls(/rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/, [
-        'rider-appearance-B4twNbwO.js',
-        'rider-appearance-BeGHhXMC.js'
-      ]),
-      ...await chunkUrls(/(?:^|\/)items-[A-Za-z0-9_-]+\.js(?:$|\?)/, [
-        'items-C00BL2Sc.js',
-        'items-kafy6aPS.js'
-      ])
+    // Every item-bearing chunk, not just the two original ones. Season passes,
+    // item assets, board grabs and the shop all contribute items; pulling them
+    // in is what makes the full in-game catalog available.
+    const patterns = [
+      /rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /(?:^|\/)items-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /season-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /item-assets-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /board-grabs-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /shop-[A-Za-z0-9_-]+\.js(?:$|\?)/,
     ];
+    const urls = [];
+    for (const p of patterns) urls.push(...await chunkUrls(p));
 
     const found = new Map();
     for (const url of urls) {
@@ -117,11 +134,42 @@
     }
 
     catalog = [...found.values()];
+    clearShopExclusions().catch(() => {});
     buildBest();
     if (!catalog.length && loadAttempts++ < 5) {
       setTimeout(() => loadCatalog().then(n => { if (n) apply(enabled); }), 500);
     }
     return catalog.length;
+  }
+
+  // The Item Shop has a second gate: two Sets in the shop chunk exclude 759
+  // items from the listing entirely. They are not ownership checks, so the
+  // score patch does not touch them. Clear them locally.
+  async function clearShopExclusions() {
+    let url = performance.getEntriesByType('resource').map(e => e.name)
+      .find(n => /\/shop-[A-Za-z0-9_-]+\.js(?:$|\?)/.test(n));
+    if (!url) {
+      const src = await gameClientSource();
+      const m = src.match(/_next\/static\/chunks\/(shop-[A-Za-z0-9_-]+\.js)/);
+      if (m) url = new URL('/' + m[0], location.origin).href;
+    }
+    if (!url) return 0;
+    try {
+      const mod = await import(url);
+      const values = new Set(catalog.map(i => i.value));
+      let cleared = 0;
+      for (const key of Object.keys(mod)) {
+        const set = mod[key];
+        if (!(set instanceof Set) || set.size < 50) continue;
+        let hits = 0, checked = 0;
+        for (const value of set) {
+          if (checked++ >= 20) break;
+          if (values.has(value)) hits++;
+        }
+        if (hits >= Math.min(20, checked) * 0.8) { set.clear(); cleared++; }
+      }
+      return cleared;
+    } catch (_) { return 0; }
   }
 
   // Build the best-looking kit from the real catalog: the game's own slot
@@ -142,22 +190,107 @@
     return Object.keys(bestBySlot).length;
   }
 
+  function slotKeyOf(item) {
+    if (slotMapper) {
+      try { const m = slotMapper(item); if (m && m.key) return m.key; } catch (_) {}
+    }
+    const raw = String(item.slot || item.category || item.type || '').toLowerCase();
+    const found = OUTFIT_KEYS.find(k => raw.includes(k.replace(/item$/, '').toLowerCase()));
+    return found || null;
+  }
+
+  // When the game hides the Locker behind a free-account wall, give the local
+  // preview its own locker built from the same item catalog. Every tile equips
+  // through the real engine, so the 3D rider renders the item normally.
+  function mountLocalLocker() {
+    const lock = document.querySelector('.bc-account-lock');
+    if (!lock || !enabled || !catalog.length || document.getElementById('cork7-local-locker')) return;
+    lock.style.display = 'none';
+
+    if (!document.getElementById('cork7-local-locker-style')) {
+      const st = document.createElement('style');
+      st.id = 'cork7-local-locker-style';
+      st.textContent = `
+        #cork7-local-locker{display:flex;flex-direction:column;min-height:0;max-height:100%;gap:8px}
+        #cork7-local-locker .c7l-title{font:700 11px "DM Sans",Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#f7f6ef;opacity:.8}
+        #cork7-local-locker .c7l-slots{display:flex;flex-wrap:wrap;gap:6px}
+        #cork7-local-locker .c7l-slot{border:1px solid rgba(247,246,239,.22);border-radius:6px;background:rgba(16,43,53,.7);color:#f3f5ef;padding:4px 8px;font:700 9px "DM Sans",Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+        #cork7-local-locker .c7l-slot[aria-pressed="true"]{background:#f7f6ef;color:#102b35}
+        #cork7-local-locker .c7l-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;overflow:auto;max-height:46vh;padding-right:4px}
+        #cork7-local-locker .c7l-item{border:1px solid rgba(247,246,239,.18);border-radius:7px;background:rgba(8,28,36,.8);color:#f3f5ef;padding:7px 6px;text-align:left;cursor:pointer;font:10px/1.3 "DM Sans",Arial,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        #cork7-local-locker .c7l-item:hover{border-color:#f7f6ef;background:rgba(247,246,239,.1)}
+        #cork7-local-locker .c7l-item[aria-pressed="true"]{border-color:#f7f6ef;background:#f7f6ef;color:#102b35;font-weight:700}
+      `;
+      document.head.appendChild(st);
+    }
+
+    const holder = document.createElement('div');
+    holder.id = 'cork7-local-locker';
+    const title = document.createElement('div');
+    title.className = 'c7l-title';
+    title.textContent = `Every skin · ${catalog.length} items · local preview`;
+    const slots = document.createElement('div');
+    slots.className = 'c7l-slots';
+    const list = document.createElement('div');
+    list.className = 'c7l-list';
+    holder.append(title, slots, list);
+    lock.parentElement?.insertBefore(holder, lock);
+
+    const bySlot = {};
+    for (const item of catalog) {
+      const key = slotKeyOf(item);
+      if (!key) continue;
+      (bySlot[key] ||= []).push(item);
+    }
+    // If the live mapper did not classify anything, still expose the whole
+    // catalog under one tab rather than an empty locker.
+    if (!Object.keys(bySlot).length && catalog.length) bySlot['All'] = catalog.slice();
+    let active = Object.keys(bySlot)[0] || '';
+    const renderSlots = () => {
+      slots.replaceChildren();
+      for (const key of Object.keys(bySlot)) {
+        const b = document.createElement('button');
+        b.className = 'c7l-slot';
+        b.textContent = key.replace(/Item$/, '');
+        b.setAttribute('aria-pressed', String(key === active));
+        b.onclick = () => { active = key; renderSlots(); renderList(); };
+        slots.appendChild(b);
+      }
+    };
+    const renderList = () => {
+      list.replaceChildren();
+      for (const item of bySlot[active] || []) {
+        const b = document.createElement('button');
+        b.className = 'c7l-item';
+        b.textContent = item.name || item.label || item.value;
+        b.title = item.value;
+        b.setAttribute('aria-pressed', String(desiredOutfit?.[active] === item.value));
+        b.onclick = () => {
+          const slot = active === 'All' ? (slotKeyOf(item) || 'jacketItem') : active;
+          desiredOutfit = { ...(desiredOutfit || {}), [slot]: item.value };
+          const e = findEngine();
+          if (e) { if (e.accountId == null) e.accountId = LOCAL_ACCOUNT; try { e.setOutfit(desiredOutfit); } catch (_) {} }
+          renderList();
+        };
+        list.appendChild(b);
+      }
+    };
+    renderSlots();
+    renderList();
+  }
+
   // Mutating the module-level item objects is enough: React reads them during
   // render, and the Locker's own gate sees score:0 on every slot.
   function apply(on) {
     for (const item of catalog) {
       const unlock = item.unlock;
-      if (!unlock || typeof unlock !== 'object') continue;
       if (on) {
         if (!originalUnlock.has(item)) originalUnlock.set(item, unlock);
-        // Force the score gate to zero, including items that already have a
-        // (high) unlock.score â€” those are exactly the score-gated ones.
-        if (unlock.score !== 0) {
-          try { item.unlock = { ...unlock, score: 0 }; } catch (_) {}
-        }
+        // Every item shape: score, season, rarity, achievement, legacy.
+        try { item.unlock = { score: 0 }; } catch (_) {}
       } else {
         const original = originalUnlock.get(item);
-        if (original) {
+        if (original !== undefined) {
           try { item.unlock = original; } catch (_) {}
         }
       }
@@ -201,11 +334,9 @@
     const patch = (obj, depth) => {
       if (!obj || typeof obj !== 'object' || depth > 6 || seenObjects.has(obj)) return;
       seenObjects.add(obj);
-      if (typeof obj.value === 'string' && obj.unlock && typeof obj.unlock === 'object') {
+      if (typeof obj.value === 'string' && obj.unlock !== undefined) {
         if (!originalUnlock.has(obj)) originalUnlock.set(obj, obj.unlock);
-        if (obj.unlock.score !== 0) {
-          try { obj.unlock = { ...obj.unlock, score: 0 }; } catch (_) {}
-        }
+        try { obj.unlock = { score: 0 }; } catch (_) {}
       }
       for (const key of Object.keys(obj)) {
         const v = obj[key];
@@ -230,7 +361,7 @@
 
   function unlockTiles() {
     const tiles = document.querySelectorAll(
-      '.bc-locker .lk-item.is-locked, .bc-locker .sh-card.is-locked'
+      '.lk-item.is-locked, .sh-card.is-locked'
     );
     if (!tiles.length) return;
     repairFromFibers();
@@ -253,17 +384,18 @@
     style.textContent = `
       .lk-every-skin{
         flex:none;display:flex;align-items:center;gap:8px;
-        margin:6px 4px 4px;padding:7px 10px;min-height:34px;
-        border:1px solid var(--bc-line);border-radius:9px;background:#0b2637b8;
-        color:#cfe0e2;font:700 11px/1.2 system-ui,sans-serif;
-        letter-spacing:.09em;text-transform:uppercase;cursor:pointer;
-        transition:background .18s,color .18s,border-color .18s;
+        margin:6px 4px 4px;padding:8px 11px;min-height:34px;
+        border:1px solid rgba(247,246,239,.22);border-radius:8px;
+        background:rgba(8,28,36,.86);backdrop-filter:blur(10px);
+        color:#f3f5ef;font:700 10px/1.2 "DM Sans",Arial,sans-serif;
+        letter-spacing:.12em;text-transform:uppercase;cursor:pointer;
+        transition:background .18s,color .18s,border-color .18s,transform .18s;
       }
-      .lk-every-skin:hover{border-color:#d5e8e566;color:#fff}
-      .lk-every-skin[aria-pressed="true"]{background:var(--bc-orange,#f3f3e9);color:#132b34;border-color:transparent}
-      .lk-every-skin .lk-es-dot{width:8px;height:8px;border-radius:50%;background:#7b9398;flex:none}
-      .lk-every-skin[aria-pressed="true"] .lk-es-dot{background:#1f9d62}
-      .lk-every-skin small{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:500;opacity:.72}
+      .lk-every-skin:hover{border-color:rgba(247,246,239,.5);color:#fff;transform:translateY(-1px)}
+      .lk-every-skin[aria-pressed="true"]{background:var(--bc-orange,#f7f6ef);color:#102b35;border-color:var(--bc-orange,#f7f6ef)}
+      .lk-every-skin .lk-es-dot{width:7px;height:7px;border-radius:50%;background:#7d949b;flex:none}
+      .lk-every-skin[aria-pressed="true"] .lk-es-dot{background:#2f8f70}
+      .lk-every-skin small{margin-left:auto;letter-spacing:.02em;text-transform:none;font-weight:500;font-size:9px;opacity:.65}
     `;
     document.head.appendChild(style);
   }
@@ -279,7 +411,7 @@
     button.className = 'lk-every-skin';
     button.type = 'button';
     button.innerHTML =
-      '<span class="lk-es-dot"></span><span>Every skin</span><small>local preview Â· v1.2</small>';
+      '<span class="lk-es-dot"></span><span>Every skin</span><small>local preview Â· v1.5</small>';
     button.setAttribute('aria-pressed', String(enabled));
     button.title = 'Visual only â€” nothing is bought or written to your account.';
     button.onclick = () => {
@@ -442,7 +574,7 @@
       version: '1.3.1',
       catalog: catalog.length,
       scoreZero: catalog.filter(i => i.unlock && i.unlock.score === 0).length,
-      lockedTiles: document.querySelectorAll('.bc-locker .lk-item.is-locked, .bc-locker .sh-card.is-locked').length,
+      lockedTiles: document.querySelectorAll('.lk-item.is-locked, .sh-card.is-locked').length,
       localAccount: enginePatched,
       engine: (() => {
         const e = findEngine();
@@ -469,6 +601,35 @@
     watchOutfit();
     console.info(`[Every Skin] ${count} catalog items unlocked locally.`);
   }).catch(err => console.warn('[Every Skin] catalog load failed', err));
+
+  /* Route/screen watcher: Cork7 is an SPA. Re-scan lazily loaded item chunks and
+   * re-apply the local outfit whenever the screen or gamemode changes so the
+   * look survives Yard, park, solo runs, online rooms and the shop. */
+  let lastRoute = location.pathname + location.search;
+  const reapplyAll = () => {
+    if (!enabled) return;
+    apply(true);
+    repaint();
+    unlockTiles();
+    const engine = findEngine();
+    if (engine && desiredOutfit) {
+      try { engine.setOutfit(desiredOutfit); } catch (_) {}
+    }
+  };
+  const onRoute = () => {
+    const route = location.pathname + location.search;
+    if (route === lastRoute) return;
+    lastRoute = route;
+    setTimeout(() => {
+      loadCatalog().then(n => { if (n) reapplyAll(); }).catch(() => reapplyAll());
+    }, 250);
+  };
+  const origPush = history.pushState;
+  const origReplace = history.replaceState;
+  history.pushState = function (...args) { const r = origPush.apply(this, args); onRoute(); return r; };
+  history.replaceState = function (...args) { const r = origReplace.apply(this, args); onRoute(); return r; };
+  window.addEventListener('popstate', onRoute);
+  setInterval(() => { if (enabled) reapplyAll(); }, 4000);
 })();
 
 
