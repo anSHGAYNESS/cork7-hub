@@ -41,7 +41,7 @@ function Play() {
   const src = ready ? proxyHref({ u: TARGET, b: 0, l: "en-US", r: "", e: "edge" }) : "";
 
   return (
-    <div className="cv-shell flex h-screen flex-col text-foreground">
+    <div className="cork7-player flex h-screen flex-col">
       <div className="flex items-center gap-3 border-b border-white/10 px-3 py-2">
         <a
           href="/"

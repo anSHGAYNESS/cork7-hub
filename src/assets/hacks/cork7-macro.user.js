@@ -90,14 +90,16 @@
   function buildPanel() {
     if (panel) return;
     panel = document.createElement('div');
-    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;background:#111c;color:#fff;font:12px system-ui;padding:8px;border-radius:8px;border:1px solid #fff4;display:flex;flex-direction:column;gap:6px;width:190px;';
+    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;background:rgba(8,28,36,.92);color:#f3f5ef;font:11px/1.4 "DM Sans",Arial,sans-serif;padding:11px;border-radius:9px;border:1px solid rgba(247,246,239,.24);display:flex;flex-direction:column;gap:7px;width:190px;box-shadow:0 12px 36px rgba(0,0,0,.4);backdrop-filter:blur(10px);';
 
     startBtn = document.createElement('button');
     startBtn.textContent = 'START MACRO';
+    startBtn.style.cssText = 'background:transparent;color:#f7f6ef;border:1px solid rgba(247,246,239,.32);border-radius:6px;padding:7px;cursor:pointer;font:700 10px "DM Sans",Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;';
     startBtn.onclick = () => (running ? stop() : start());
 
     statusEl = document.createElement('div');
     statusEl.textContent = 'idle';
+    statusEl.style.cssText = 'font:10px "DM Sans",Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:rgba(243,245,239,.62);';
 
     const autoLabel = document.createElement('label');
     autoBox = document.createElement('input');

@@ -212,6 +212,23 @@
     var(--color-background);
 }
 
+/* Player chrome uses Cork7's own palette and type. */
+.cork7-player {
+  background: #102b35;
+  color: #f3f5ef;
+  font-family: "DM Sans", Arial, sans-serif;
+}
+.cork7-player button,
+.cork7-player a {
+  color: #f7f6ef;
+  border-color: rgba(247, 246, 239, 0.24);
+}
+.cork7-player button:hover,
+.cork7-player a:hover {
+  background: rgba(247, 246, 239, 0.1);
+  color: #fff;
+}
+
 .cv-glow {
   background: radial-gradient(
     620px 300px at 50% 4%,

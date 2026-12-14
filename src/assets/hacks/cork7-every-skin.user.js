@@ -295,17 +295,18 @@
     style.textContent = `
       .lk-every-skin{
         flex:none;display:flex;align-items:center;gap:8px;
-        margin:6px 4px 4px;padding:7px 10px;min-height:34px;
-        border:1px solid var(--bc-line);border-radius:9px;background:#0b2637b8;
-        color:#cfe0e2;font:700 11px/1.2 system-ui,sans-serif;
-        letter-spacing:.09em;text-transform:uppercase;cursor:pointer;
-        transition:background .18s,color .18s,border-color .18s;
+        margin:6px 4px 4px;padding:8px 11px;min-height:34px;
+        border:1px solid rgba(247,246,239,.22);border-radius:8px;
+        background:rgba(8,28,36,.86);backdrop-filter:blur(10px);
+        color:#f3f5ef;font:700 10px/1.2 "DM Sans",Arial,sans-serif;
+        letter-spacing:.12em;text-transform:uppercase;cursor:pointer;
+        transition:background .18s,color .18s,border-color .18s,transform .18s;
       }
-      .lk-every-skin:hover{border-color:#d5e8e566;color:#fff}
-      .lk-every-skin[aria-pressed="true"]{background:var(--bc-orange,#f3f3e9);color:#132b34;border-color:transparent}
-      .lk-every-skin .lk-es-dot{width:8px;height:8px;border-radius:50%;background:#7b9398;flex:none}
-      .lk-every-skin[aria-pressed="true"] .lk-es-dot{background:#1f9d62}
-      .lk-every-skin small{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:500;opacity:.72}
+      .lk-every-skin:hover{border-color:rgba(247,246,239,.5);color:#fff;transform:translateY(-1px)}
+      .lk-every-skin[aria-pressed="true"]{background:var(--bc-orange,#f7f6ef);color:#102b35;border-color:var(--bc-orange,#f7f6ef)}
+      .lk-every-skin .lk-es-dot{width:7px;height:7px;border-radius:50%;background:#7d949b;flex:none}
+      .lk-every-skin[aria-pressed="true"] .lk-es-dot{background:#2f8f70}
+      .lk-every-skin small{margin-left:auto;letter-spacing:.02em;text-transform:none;font-weight:500;font-size:9px;opacity:.65}
     `;
     document.head.appendChild(style);
   }
@@ -321,7 +322,7 @@
     button.className = 'lk-every-skin';
     button.type = 'button';
     button.innerHTML =
-      '<span class="lk-es-dot"></span><span>Every skin</span><small>local preview Â· v1.2</small>';
+      '<span class="lk-es-dot"></span><span>Every skin</span><small>local preview Â· v1.5</small>';
     button.setAttribute('aria-pressed', String(enabled));
     button.title = 'Visual only â€” nothing is bought or written to your account.';
     button.onclick = () => {
