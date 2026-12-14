@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         Cork7 - Every Skin (all screens, local visual)
 // @namespace    cork7/local-features
-// @version      1.5.0
+// @version      1.5.1
 // @description  Every item owned in the Locker and worn in every screen/gamemode. Visual only: no purchase, no server write, no score change.
 // @match        https://cork7.com/*
 // @match        https://www.cork7.com/*
@@ -86,7 +86,7 @@
 
     const src = await gameClientSource();
     if (src) {
-      const re = /_next\/static\/chunks\/((?:rider-appearance|items)-[A-Za-z0-9_-]+\.js)/g;
+      const re = /_next\/static\/chunks\/((?:rider-appearance|items|season|item-assets|board-grabs|shop)-[A-Za-z0-9_-]+\.js)/g;
       for (const m of src.matchAll(re)) {
         if (pattern.test(m[1])) push(new URL('/' + m[0], location.origin).href);
       }
@@ -99,16 +99,28 @@
   }
 
   async function loadCatalog() {
-    const urls = [
-      ...await chunkUrls(/rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/, [
-        'rider-appearance-B4twNbwO.js',
-        'rider-appearance-BeGHhXMC.js'
-      ]),
-      ...await chunkUrls(/(?:^|\/)items-[A-Za-z0-9_-]+\.js(?:$|\?)/, [
-        'items-C00BL2Sc.js',
-        'items-kafy6aPS.js'
-      ])
+    // Every item-bearing chunk, not just the two original ones. Season passes,
+    // item assets, board grabs and the shop all contribute items; pulling them
+    // in is what makes the full in-game catalog available.
+    const patterns = [
+      /rider-appearance-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /(?:^|\/)items-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /season-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /item-assets-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /board-grabs-[A-Za-z0-9_-]+\.js(?:$|\?)/,
+      /shop-[A-Za-z0-9_-]+\.js(?:$|\?)/,
     ];
+    const fallbacks = [
+      'rider-appearance-DNU9b35Q.js', 'rider-appearance-B4twNbwO.js',
+      'items-Ch5Hhb3T.js', 'items-C00BL2Sc.js',
+      'season-PJ5-3ez6.js', 'item-assets-C9x393su.js',
+      'board-grabs-DESZ9ta0.js', 'shop-B_aoub3j.js'
+    ];
+    const urls = [];
+    for (const p of patterns) urls.push(...await chunkUrls(p, []));
+    for (const name of fallbacks) {
+      urls.push(new URL('/_next/static/chunks/' + name, location.origin).href);
+    }
 
     const found = new Map();
     for (const url of urls) {
@@ -189,17 +201,13 @@
   function apply(on) {
     for (const item of catalog) {
       const unlock = item.unlock;
-      if (!unlock || typeof unlock !== 'object') continue;
       if (on) {
         if (!originalUnlock.has(item)) originalUnlock.set(item, unlock);
-        // Force the score gate to zero, including items that already have a
-        // (high) unlock.score â€” those are exactly the score-gated ones.
-        if (unlock.score !== 0) {
-          try { item.unlock = { ...unlock, score: 0 }; } catch (_) {}
-        }
+        // Every item shape: score, season, rarity, achievement, legacy.
+        try { item.unlock = { score: 0 }; } catch (_) {}
       } else {
         const original = originalUnlock.get(item);
-        if (original) {
+        if (original !== undefined) {
           try { item.unlock = original; } catch (_) {}
         }
       }
@@ -243,11 +251,9 @@
     const patch = (obj, depth) => {
       if (!obj || typeof obj !== 'object' || depth > 6 || seenObjects.has(obj)) return;
       seenObjects.add(obj);
-      if (typeof obj.value === 'string' && obj.unlock && typeof obj.unlock === 'object') {
+      if (typeof obj.value === 'string' && obj.unlock !== undefined) {
         if (!originalUnlock.has(obj)) originalUnlock.set(obj, obj.unlock);
-        if (obj.unlock.score !== 0) {
-          try { obj.unlock = { ...obj.unlock, score: 0 }; } catch (_) {}
-        }
+        try { obj.unlock = { score: 0 }; } catch (_) {}
       }
       for (const key of Object.keys(obj)) {
         const v = obj[key];
