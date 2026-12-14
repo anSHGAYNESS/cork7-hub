@@ -1,0 +1,110 @@
+(function () {
+  'use strict';
+
+  const ENDPOINT = 'http://localhost:8766';
+  let panel, statusEl, startBtn, autoBox;
+  let running = false;
+  let mon = null;
+
+  function setStatus(text) {
+    if (statusEl) statusEl.textContent = text;
+  }
+
+  function parseGameTime() {
+    const m = document.body.innerText.match(/([0-9]{2}):([0-9]{2})/);
+    return m ? (+m[1]) * 60 + (+m[2]) : null;
+  }
+
+  function ping(path) {
+    return fetch(ENDPOINT + path, { mode: 'no-cors' }).catch(() => {});
+  }
+
+  function start() {
+    if (running) return;
+    running = true;
+    startBtn.textContent = 'STOP MACRO';
+    mon = { raf: 0, lastInt: null, fps: 30, changeRaf: 0, lastSend: 0, ticks: 0 };
+
+    const loop = () => {
+      if (!running || !mon) return;
+      mon.raf++;
+      const s = parseGameTime();
+      if (s !== null) {
+        if (mon.lastInt === null) {
+          mon.lastInt = s;
+          mon.changeRaf = mon.raf;
+        } else if (s > mon.lastInt) {
+          mon.fps = Math.max(1, mon.raf - mon.changeRaf);
+          mon.lastInt = s;
+          mon.changeRaf = mon.raf;
+        } else if (s < mon.lastInt) {
+          mon.lastInt = s;
+          mon.changeRaf = mon.raf;
+        }
+        const est = mon.lastInt + Math.min(0.999, (mon.raf - mon.changeRaf) / mon.fps);
+        if (performance.now() - mon.lastSend > 40) {
+          mon.lastSend = performance.now();
+          mon.ticks++;
+          ping('/tick?t=' + est);
+          setStatus('running · game t=' + est.toFixed(1) + 's · ticks=' + mon.ticks);
+        }
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    ping('/start');
+    setStatus('started');
+  }
+
+  function stop() {
+    running = false;
+    mon = null;
+    startBtn.textContent = 'START MACRO';
+    ping('/stop');
+    setStatus('stopped');
+  }
+
+  function atDropIn() {
+    const t = document.body.innerText;
+    return t.includes('SCORE') &&
+           t.includes('KM LEFT') &&
+           /00:00/.test(t) &&
+           !t.includes('GONDOLA') &&
+           !t.includes('DRAG LIFT') &&
+           !t.includes('LOADING') &&
+           !t.includes('PREPARING');
+  }
+
+  function init() {
+    const panel = document.createElement('div');
+    panel.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;background:#111c;color:#fff;font:12px system-ui;padding:8px;border-radius:8px;border:1px solid #fff4;display:flex;flex-direction:column;gap:6px;width:190px;';
+
+    startBtn = document.createElement('button');
+    startBtn.textContent = 'START MACRO';
+    startBtn.onclick = () => (running ? stop() : start());
+
+    statusEl = document.createElement('div');
+    statusEl.textContent = 'idle';
+
+    const autoLabel = document.createElement('label');
+    autoBox = document.createElement('input');
+    autoBox.type = 'checkbox';
+    autoLabel.appendChild(autoBox);
+    autoLabel.appendChild(document.createTextNode(' auto at drop-in'));
+
+    panel.appendChild(startBtn);
+    panel.appendChild(autoLabel);
+    panel.appendChild(statusEl);
+    document.body.appendChild(panel);
+
+    setInterval(() => {
+      if (autoBox && autoBox.checked && !running && atDropIn()) start();
+    }, 200);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

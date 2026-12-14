@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Cork7 Local Skins + Macro",
+  "version": "1.5.0",
+  "description": "Local-only visual skins and macro runner for every Cork7 screen. No rewind, no replay, no score writes.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://localhost:8766/*", "https://cork7.com/*", "https://www.cork7.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://cork7.com/*", "https://www.cork7.com/*"],
+      "js": ["avatar.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://cork7.com/*", "https://www.cork7.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
